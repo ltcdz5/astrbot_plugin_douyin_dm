@@ -78,5 +78,45 @@ try{
  assert.equal(authoritative.items.find(x=>x.sender==='me').native_id,'visible-server');
  const visibleLatest=await page.evaluate(readChatDOM,{conversations_only:true});
  assert.equal(visibleLatest.conversations[0].latest_message_id,'visible-server');
+ await page.evaluate(()=>{
+   const original=document.querySelector('[data-index="2"]');
+   const card=document.createElement('div');
+   card.className='MessageItemCommentSharecardInner';
+   card.innerHTML='<span class="CommentSharecommentText">演员换了</span>';
+   card.__reactProps$fixture={parsedContent:{comment_id:'1234567890123456789',itemId:'9876543210987654321',comment:'演员换了'}};
+   original.append(card);
+   const reply=document.querySelector('[data-index="1"]');
+   reply.querySelector('.pureText').textContent='这条评论什么意思？';
+   const quote=document.createElement('div');
+   quote.dataset.quotedMessageId='native-one';
+   const preview=card.cloneNode(true);
+   preview.__reactProps$fixture=card.__reactProps$fixture;
+   quote.append(preview);
+   reply.append(quote);
+ });
+ const commentMessages=(await page.evaluate(readChatDOM)).items;
+ const original=commentMessages.find(item=>item.native_id==='native-one');
+ const question=commentMessages.find(item=>item.native_id==='native-two');
+ assert.equal(original.comment_share.comment_id,'1234567890123456789');
+ assert.equal(question.comment_share,null);
+ assert.equal(question.quote.message_id,'native-one');
+ assert.equal(question.text,'这条评论什么意思？');
+ await page.evaluate(()=>{
+   const reply=document.querySelector('[data-index="1"]');
+   reply.querySelector('[data-quoted-message-id]').remove();
+   reply.querySelector('.pureText').remove();
+   const wrapper=document.createElement('div');
+   wrapper.className='MessageBoxRefContainerrefContainer';
+   wrapper.dataset.e2e='msg-item-content';
+   wrapper.innerHTML='<div class="MessageItemTextbubbleContent"><span class="TextMessageTextpureText">玩cs的谁懂 可御风雪可燃冰</span></div>'+
+     '<div class="MessageBoxRefContainerrefTextContainer"><div class="MessageItemTextsplitReferContainer"><span class="TextMessageTextpureText">图文无法查看</span></div></div>';
+   reply.append(wrapper);
+ });
+ const unavailable=(await page.evaluate(readChatDOM)).items.find(item=>item.native_id==='native-two');
+ assert.equal(unavailable.text,'玩cs的谁懂 可御风雪可燃冰');
+ assert.equal(unavailable.kind,'text');
+ assert.equal(unavailable.quote?.text,'图文无法查看');
+ assert.equal(unavailable.quote?.media_unavailable,true);
+ assert.equal(unavailable.links.length,0);
  console.log('PASS group identity, member attribution, conflicting direction flags, prototype IDs, read-receipt exclusion, private type');
 }finally{await browser.close();}

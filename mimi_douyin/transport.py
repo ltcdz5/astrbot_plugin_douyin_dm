@@ -17,18 +17,33 @@ class BrowserWorker:
         self.pending={}
         self.sequence=0
         self.start_lock=asyncio.Lock()
+        self.open_lock=asyncio.Lock()  # 串行化 open：_guard 与 _monitor 会并发调用
         self.cache_registration_error=''
+
+    # 保持所有子进程的强引用。
+    # asyncio.subprocess.Process 被垃圾回收时，__del__ 会调用 kill() 发 SIGKILL。
+    # 插件重载会丢弃旧的 BrowserWorker 实例，旧 worker 就在没有任何日志的情况下
+    # 被静默杀掉（退出码 -9、stderr 全空），表现为"自启动反复失败/Connection lost"。
+    _LIVE_PROCESSES = []
 
     async def start(self):
         async with self.start_lock:
-            if self.process and self.process.returncode is None:return
-            if not self.config.get('node_binary'):raise BrowserError('未找到 Node.js，请先在接入设置中检查依赖。')
+            if (self.process and self.process.returncode is None
+                    and self.process.stdin and not self.process.stdin.is_closing()):
+                return
+            # 上一个进程已退出：先从强引用表里移除，避免无限累积。
+            if self.process is not None:
+                try:BrowserWorker._LIVE_PROCESSES.remove(self.process)
+                except ValueError:pass
+                self.process=None
+            if not self.config.get("node_binary"):raise BrowserError("未找到 Node.js，请先在接入设置中检查依赖。")
             env=os.environ.copy()
-            if self.config.get('playwright_browsers_path'):env['PLAYWRIGHT_BROWSERS_PATH']=self.config['playwright_browsers_path']
-            self.process=await asyncio.create_subprocess_exec(self.config['node_binary'],
-                str(Path(__file__).parent/'browser/worker.mjs'),stdin=asyncio.subprocess.PIPE,
+            if self.config.get("playwright_browsers_path"):env["PLAYWRIGHT_BROWSERS_PATH"]=self.config["playwright_browsers_path"]
+            self.process=await asyncio.create_subprocess_exec(self.config["node_binary"],
+                str(Path(__file__).parent/"browser/worker.mjs"),stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.DEVNULL,env=env,
-                creationflags=0x08000000 if os.name=='nt' else 0,limit=2*1024*1024)
+                creationflags=0x08000000 if os.name=="nt" else 0,limit=16*1024*1024)
+            BrowserWorker._LIVE_PROCESSES.append(self.process)
             self.reader=asyncio.create_task(self._read())
 
     async def _read(self):
@@ -50,8 +65,12 @@ class BrowserWorker:
         request_id=self.sequence
         future=asyncio.get_running_loop().create_future()
         self.pending[request_id]=future
-        self.process.stdin.write((json.dumps({'id':request_id,'action':action,'args':args or {}},ensure_ascii=False)+'\n').encode())
-        await self.process.stdin.drain()
+        try:
+            self.process.stdin.write((json.dumps({'id':request_id,'action':action,'args':args or {}},ensure_ascii=False)+'\n').encode())
+            await self.process.stdin.drain()
+        except (OSError,ConnectionError,ValueError) as exc:
+            self.pending.pop(request_id,None)
+            raise BrowserError('抖音浏览器连接已关闭。') from exc
         try:
             result=await asyncio.wait_for(future,timeout)
             if action in ('download','browse') and self.config.get('media_cache_registry'):
@@ -66,23 +85,44 @@ class BrowserWorker:
             raise BrowserError('抖音浏览器操作超时。') from exc
 
     async def open(self,peer=None):
-        return await self.call('open',{'profile':self.config['browser_profile'],
-            'media_dir':self.config['media_dir'],'playwright_package':self.config['playwright_package'],
-            'max_download_mb':self.config.get('max_download_mb',64),
-            'max_video_duration_seconds':self.config.get('max_video_duration_seconds',180),
-            'max_post_images':self.config.get('max_post_images',30),'restore_peer':peer,
-            'browser_channel':self.config.get('browser_channel',''),
-            'browser_executable':self.config.get('browser_executable',''),
-            'headless':bool(self.config.get('browser_headless',False))},timeout=90)
+        # _guard 和 _monitor 两个循环都会调用这里。并发 open 会在同一个 worker 上
+        # 同时执行 connectOverCDP + 页面导航，互相打断，表现为 Connection lost。
+        async with self.open_lock:
+            return await self.call('open',{'profile':self.config['browser_profile'],
+                'media_dir':self.config['media_dir'],'playwright_package':self.config['playwright_package'],
+                'max_download_mb':self.config.get('max_download_mb',64),
+                'max_video_duration_seconds':self.config.get('max_video_duration_seconds',180),
+                'max_post_images':self.config.get('max_post_images',30),'restore_peer':peer,
+                'browser_channel':self.config.get('browser_channel',''),
+                'browser_executable':self.config.get('browser_executable',''),
+                'headless':bool(self.config.get('browser_headless',False))},timeout=int(self.config.get('open_timeout_seconds',240)))
 
     async def close(self):
         if not self.process or self.process.returncode is not None:return
-        try:await self.call('close',timeout=10)
-        except (BrowserError,ConnectionError):pass
-        if self.process.stdin:self.process.stdin.close()
-        try:await asyncio.wait_for(self.process.wait(),5)
+        # 直接写 close 指令，但不经过 self.call()：
+        # call() 开头会 await self.start()，进程刚退出时会重新拉起一个 worker，
+        # 随后关闭 stdin 让它读到 EOF，worker 就静默 exit(0)，
+        # 表现为日志里 worker 反复启动又消失、stderr 全空。
+        try:
+            payload=json.dumps({"id":0,"action":"close","args":{}},ensure_ascii=False)+"\n"
+            self.process.stdin.write(payload.encode())
+            await self.process.stdin.drain()
+        except (OSError,ConnectionError,ValueError):
+            pass
+        try:
+            if self.process.stdin:self.process.stdin.close()
+        except (OSError,ConnectionError):
+            pass
+        try:
+            await asyncio.wait_for(self.process.wait(),8)
         except asyncio.TimeoutError:
-            self.process.kill();await self.process.wait()
+            try:self.process.terminate()
+            except OSError:pass
+            try:await asyncio.wait_for(self.process.wait(),3)
+            except asyncio.TimeoutError:
+                try:self.process.kill()
+                except OSError:pass
+                await self.process.wait()
         if self.reader:await asyncio.gather(self.reader,return_exceptions=True)
 
 
@@ -91,8 +131,21 @@ class Ledger:
         self.db=sqlite3.connect(path)
         self.db.execute('CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
         self.db.execute('CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, state TEXT NOT NULL, details TEXT NOT NULL, updated REAL NOT NULL)')
-        self.db.execute("UPDATE jobs SET state='interrupted' WHERE state IN ('queued','generating')")
-        self.db.execute("UPDATE jobs SET state='unknown' WHERE state='sending'")
+        for job_id, raw, state in self.db.execute(
+                "SELECT id, details, state FROM jobs WHERE state IN ('queued','generating','sending')"
+        ).fetchall():
+            try:
+                details=json.loads(raw or '{}')
+            except ValueError:
+                details={}
+            if state in ('queued','generating'):
+                details['interrupt_reason']='service_restart'
+                next_state='interrupted'
+            else:
+                details['send_state_reason']='service_restart_after_send_started'
+                next_state='unknown'
+            self.db.execute('UPDATE jobs SET state=?, details=? WHERE id=?',
+                (next_state,json.dumps(details,ensure_ascii=False),job_id))
         self.db.commit()
 
     def get(self,key,default=None):

@@ -9,7 +9,7 @@ DEFAULTS={
     'media_dir':'','browser_profile':'','browser_type':'自动选择','browser_headless':False,
     'node_binary':'','playwright_package':'','browser_executable':'','ffmpeg_binary':'','ffprobe_binary':'',
     'poll_seconds':4,'merge_seconds':3,'max_download_mb':64,'max_video_duration_seconds':180,'max_model_video_mb':18,'max_post_images':30,
-    'video_provider_id':'video','video_input_mode':'转述为文本','video_separate_audio':True,
+    'video_provider_id':'video','video_vision_provider_id':'','video_input_mode':'转述为文本','video_separate_audio':True,
     'video_transcription_timeout_seconds':90,'video_transcription_prompt':'',
     'api_base':'','api_key':'','model':'','video_api_base':'','video_api_key':'','video_model':'',
     'system_prompt':'你是一个聊天助手，和用户自然聊天。只依据实际读到的内容，不编造浏览、观看或评论经历。',

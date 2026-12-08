@@ -70,6 +70,13 @@
     "_special": "select_provider",
     "hint": "首次使用请选择能读取视频和音频文件的模型；不会猜测或创建你的模型接口。"
   },
+  "video_vision_provider_id": {
+    "type": "string",
+    "default": "",
+    "description": "视频画面识别模型接口（可选）",
+    "_special": "select_provider",
+    "hint": "留空优先使用聊天模型读取画面（当前 DeepSeek Flash 可用时走快速抽帧）；音频仍由“视频转述模型接口”负责。复杂视频可单独指定 qwen3-vl。"
+  },
   "video_transcription_prompt": {
     "type": "text",
     "default": "按时间顺序客观转述视频中发生的事，保留关键动作、场景变化、能听清的对白和声音，以及有意义的屏幕文字。不要推断人物身份、与用户的关系或用户偏好。听不清、看不清的内容明确写入 uncertain。",
@@ -79,6 +86,12 @@
     "type": "int",
     "default": 90,
     "description": "视频转述等待上限秒数"
+  },
+  "video_image_search_enabled": {
+    "type": "bool",
+    "default": true,
+    "description": "视频关键疑点按图搜索",
+    "hint": "超过 20 秒或内容复杂的视频，只有画面存在可联网核实的关键疑点才用 DeepSeek Flash 搜索，每轮最多提交两张采样帧。"
   },
   "video_separate_audio": {
     "type": "bool",
@@ -95,12 +108,18 @@
   "poll_seconds": {
     "type": "int",
     "default": 4,
-    "description": "检查新私信的间隔秒数"
+    "description": "空闲时检查新消息的间隔秒数"
+  },
+  "adaptive_polling": {
+    "type": "bool",
+    "default": true,
+    "description": "活跃聊天时加快检查与合并",
+    "hint": "有消息后的 30 秒内最多每秒检查一次；连续消息安静约 0.8 秒即开始处理，合并总等待不超过下方设置。关闭后使用固定检查与合并间隔。"
   },
   "merge_seconds": {
     "type": "int",
     "default": 3,
-    "description": "等待合并连续私信的秒数"
+    "description": "合并连续消息的最长等待秒数"
   },
   "reply_timeout_seconds": {
     "type": "int",
@@ -354,5 +373,23 @@
         "hint": "可自定义判断标准或回复风格；不包含固定角色、群号、昵称或服务商。"
       }
     }
+  },
+  "video_evidence_frames": {
+    "type": "int",
+    "default": 20,
+    "description": "视频转述抽帧数",
+    "hint": "允许 8、12、16、20、24，默认 20；短视频分享最多 12 帧，普通短视频最多 16 帧。帧数越多越慢，超时会自动降到备用视觉模型。"
+  },
+  "video_provider_fallback_ids": {
+    "type": "string",
+    "default": "siliconflow/qwen3-vl,siliconflow/qwen3-omni",
+    "description": "视频转述备用模型",
+    "hint": "主模型超时或 5xx 时依次尝试，逗号分隔；留空则只用主模型。"
+  },
+  "comment_sample_enabled": {
+    "type": "bool",
+    "default": true,
+    "description": "是否读取作品评论区",
+    "hint": "短视频、图文和动图作品都会采样，最多附三条评论线索；图片/表情评论会识别其中一张，明确问单条评论时另取直接上文。读取超时后照常回复。"
   }
 }

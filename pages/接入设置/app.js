@@ -41,7 +41,9 @@
     $('models').textContent='聊天模型：'+data.models.chat+'；视频转述模型：'+data.models.video;
     const bot=data.bot;
     const phase=!bot.auto_reply_enabled?'回复已暂停':bot.processing_message?'正在处理消息（分享内容会先下载和识别，请稍候）':bot.state==='listening'&&!bot.last_error?'正在监听新消息':'回复开关已开启，等待聊天页面就绪';
-    $('bot-state').textContent='状态：'+phase+(bot.auto_switch_enabled?' · 白名单自动切换':' · 固定会话')+'；当前对象：'+(bot.binding?.peer?.name||'尚未绑定')+(bot.last_error?'；'+bot.last_error:'');
+    const boundPeer=bot.binding?.peer;
+    const peerLabel=boundPeer?(boundPeer.name||((boundPeer.conversation_type==='group'?'群聊':'私聊')+(boundPeer.conversation_id?' · '+boundPeer.conversation_id:''))):'尚未绑定';
+    $('bot-state').textContent='状态：'+phase+(bot.auto_switch_enabled?' · 白名单自动切换':' · 固定会话')+'；当前对象：'+peerLabel+(bot.last_error?'；'+bot.last_error:'');
     $('session').textContent=bot.session_id?'会话标识：'+bot.session_id:'';
     $('optional-memory').textContent=data.optional_memory_available?'LivingMemory（长期记忆插件）已启用。近期上下文无需依赖它；共享长期记忆时使用。':'近期上下文可直接关联；共享长期记忆需要另行安装并启用 LivingMemory 插件。';
     $('install-state').textContent=data.install.message;

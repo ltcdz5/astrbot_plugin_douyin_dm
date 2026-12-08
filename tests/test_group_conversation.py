@@ -22,7 +22,8 @@ def item(key,sender,text,kind='text'):
 def setup(directory,mode='仅@机器人'):
     owner=object.__new__(MimiDouyinDM);owner.ledger=Ledger(Path(directory)/'messages.db')
     owner.config={'provider_id':'example-judge','group_reply_mode':mode,'group_conversation':{'reply_probability':1}}
-    owner.context=NS(llm_generate=AsyncMock(return_value=NS(completion_text='TOPIC')),get_event_queue=lambda:asyncio.Queue())
+    owner.context=NS(llm_generate=AsyncMock(return_value=NS(completion_text='TOPIC')),
+        get_event_queue=lambda:asyncio.Queue(),get_registered_star=lambda name:None)
     owner.platform=DouyinPlatform(owner);owner.job_lock=asyncio.Lock();owner._process_items=AsyncMock()
     owner.group_conversation=GroupConversation(owner)
     peer=dict(key='example-group',conversation_type='group',name='Example group',self_user_id='bot',self_user_name='ExampleBot')
@@ -57,6 +58,45 @@ def test_smart_verdict_cooldown_sampling_and_direct_mention_bypass():
         owner.context.llm_generate.reset_mock()
         await owner._handle([item('4','Bob','Another public discussion')],peer)
         assert owner._process_items.await_count==2;owner.context.llm_generate.assert_not_called()
+        owner.ledger.close()
+    with tempfile.TemporaryDirectory() as directory:asyncio.run(check(directory))
+
+
+def test_ignore_skips_optional_chat_even_with_a_custom_judge_prompt():
+    async def check(directory):
+        owner,peer=setup(directory,'智能接话')
+        owner.config['group_conversation']['judge_prompt']='Custom eligibility rules'
+        owner.context.llm_generate.return_value=NS(completion_text='IGNORE')
+        await owner._handle([item('1','Alice','这天气')],peer)
+        owner._process_items.assert_not_called()
+        prompt=owner.context.llm_generate.call_args.kwargs['system_prompt']
+        assert 'Custom eligibility rules' in prompt
+        assert '没什么想说就选 IGNORE' in prompt
+        await owner._handle([item('2','Bob','@ExampleBot 明天几点？')],peer)
+        assert owner._process_items.await_count==1
+        assert owner.context.llm_generate.await_count==1
+        owner.ledger.close()
+    with tempfile.TemporaryDirectory() as directory:asyncio.run(check(directory))
+
+
+def test_meme_hints_read_the_installed_library_and_the_comment_sample():
+    async def check(directory):
+        owner,peer=setup(directory)
+        seen=[]
+        class KB:
+            def match(self,text,limit=2):
+                seen.append(text)
+                return [{'term':'拦路虎','meaning':'原指拦路的角色'}] if '拦路虎' in text else []
+        class Human:
+            meme_enabled=True;inject_enabled=True;jargon_enabled=False;store=None
+            kb=KB()
+        owner.context.get_registered_star=lambda name: (NS(activated=True,star_cls=Human())
+            if name=='astrbot_plugin_meme_like_human' else None)
+        event=NS(message_str='这鱼直接挡在路中间',get_extra=lambda key,default=None:
+            '评论区有人喊拦路虎' if key=='douyin_comment_sample' else default)
+        hint=await owner._meme_hints(event,[],'林间小路上有只鱼挡住了骑车人')
+        assert '拦路虎' in hint
+        assert any('拦路虎' in text for text in seen)
         owner.ledger.close()
     with tempfile.TemporaryDirectory() as directory:asyncio.run(check(directory))
 
