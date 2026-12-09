@@ -81,6 +81,21 @@ def test_plugin_versions_match():
     metadata = (ROOT / 'metadata.yaml').read_text(encoding='utf-8')
     project_version = re.search(r'^version\s*=\s*"([^"]+)"', project, re.M).group(1)
     package_version = re.search(r'__version__\s*=\s*"([^"]+)"', package).group(1)
-    metadata_version = re.search(r'^version:\s*([^\s]+)', metadata, re.M).group(1)
+    metadata_version = re.search(r'^version:\s*["\']?([^\s"\']+)', metadata, re.M).group(1)
 
     assert project_version == package_version == metadata_version
+
+
+def test_astrbot_metadata_and_license_identify_the_fork():
+    metadata = (ROOT / 'metadata.yaml').read_text(encoding='utf-8')
+    license_text = (ROOT / 'LICENSE').read_text(encoding='utf-8')
+    attribution_text = (ROOT / 'ATTRIBUTIONS.md').read_text(encoding='utf-8')
+
+    assert re.search(r'^author: ltcdz5$', metadata, re.M)
+    assert re.search(r'^category: platform_adapter$', metadata, re.M)
+    assert '  - astrbot-plugin' in metadata
+    assert 'name: vivi' in metadata and 'name: ltcdz5' in metadata
+    assert 'Copyright (c) 2026 lxy005tt-collab' in license_text
+    assert 'Copyright (c) 2026 ltcdz5 (modifications)' in license_text
+    assert 'community-maintained fork' in attribution_text
+    assert 'License :: OSI Approved :: MIT License' in (ROOT / 'pyproject.toml').read_text(encoding='utf-8')

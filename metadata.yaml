@@ -1,7 +1,26 @@
 name: astrbot_plugin_douyin_dm
 display_name: 与bot刷抖音
-author: vivi / ltcdz5
-version: 0.5.5
+author: ltcdz5
+version: "0.5.5"
 desc: 在抖音私聊和群聊中与 bot 聊天、读取分享内容，支持群聊上下文与智能接话、跨成员分享关联、白名单自动切换和自定义提示词。群聊仍在测试中，大群稳定性未知。
+short_desc: 抖音私信与群聊接入、视频图文理解和智能接话。
 repo: https://github.com/ltcdz5/astrbot_plugin_douyin_dm
+category: platform_adapter
+tags:
+  - douyin
+  - astrbot
+  - astrbot-plugin
+  - 抖音
+  - 视频理解
+  - 图文理解
+  - 私信
+  - 群聊
+social_link: https://github.com/ltcdz5
+contributors:
+  - name: vivi
+  - name: ltcdz5
+links:
+  homepage: https://github.com/ltcdz5/astrbot_plugin_douyin_dm
+  issues: https://github.com/ltcdz5/astrbot_plugin_douyin_dm/issues
+  documentation: https://github.com/ltcdz5/astrbot_plugin_douyin_dm/blob/main/README.md
 astrbot_version: ">=4.29.0"

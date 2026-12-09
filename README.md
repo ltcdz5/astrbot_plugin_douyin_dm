@@ -1,6 +1,8 @@
 # 与bot刷抖音 · AstrBot 插件版
 
-本仓库是 [上游 AstrBot 插件](https://github.com/lxy005tt-collab/astrbot_plugin_douyin_dm) 的社区维护 fork，由 `ltcdz5` 维护；原作者及许可信息见 [ATTRIBUTIONS.md](ATTRIBUTIONS.md)。
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![AstrBot Plugin](https://img.shields.io/badge/AstrBot-Plugin-5865F2.svg)](https://astrbot.app/)
+
+本仓库是 [上游 AstrBot 插件](https://github.com/lxy005tt-collab/astrbot_plugin_douyin_dm) 的社区维护 fork，由 `ltcdz5` 维护。保留上游 MIT 许可，并注明本 fork 的修改归属；详见 [LICENSE](LICENSE) 和 [ATTRIBUTIONS.md](ATTRIBUTIONS.md)。
 
 ## 0.5.5：媒体理解与接话修复
 

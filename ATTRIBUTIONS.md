@@ -1,5 +1,11 @@
 # References
 
+This repository is a community-maintained fork of
+[lxy005tt-collab/astrbot_plugin_douyin_dm](https://github.com/lxy005tt-collab/astrbot_plugin_douyin_dm).
+The upstream MIT license and copyright notice are retained in `LICENSE`;
+modifications in this fork are attributed to `ltcdz5` there. The AstrBot
+plugin identity remains `ltcdz5/astrbot_plugin_douyin_dm`.
+
 The REPLY / TOPIC / IGNORE group-conversation decision rules are adapted from
 the reply module in [QQ Bot Toolbox](https://github.com/lxy005tt-collab/astrbot_plugin_qq_toolbox).
 Those portions are MIT licensed, Copyright (c) 2026 LXY and vivi. The MIT
