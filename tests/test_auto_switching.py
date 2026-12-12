@@ -19,8 +19,8 @@ ConversationSwitching=switching.ConversationSwitching
 BrowserError=errors.BrowserError
 
 
-def item(native,text,sender='peer'):
-    return dict(native_id=native,key=native,fingerprint=text,text=text,sender=sender)
+def item(native,text,sender='peer',kind='text'):
+    return dict(native_id=native,key=native,fingerprint=text,text=text,sender=sender,kind=kind)
 
 
 def fixture():
@@ -35,8 +35,10 @@ def fixture():
         if action=='conversations':return {'conversations':copy.deepcopy(rows)}
         if action=='select_conversation':state['active']=args['conversation_id']
         return copy.deepcopy(snapshots[state['active']])
+    job_db=Mock()
+    job_db.execute.return_value.fetchall.return_value=[]
     owner=NS(config={'conversation_hold_seconds':0,'private_whitelist':['private'],'group_whitelist':['group'],'group_chat_enabled':True},
-        browser=NS(call=call),ledger=NS(observe=Mock(),put=Mock()),job_lock=asyncio.Lock(),current_event=None,
+        browser=NS(call=call),ledger=NS(observe=Mock(),put=Mock(),db=job_db),job_lock=asyncio.Lock(),current_event=None,
         binding={'peer':snapshots['p']['peer']},_check_peer=Mock(),_check_whitelist=Mock(),_check_profile=Mock())
     return owner,rows,snapshots,calls,state
 
@@ -82,6 +84,47 @@ def test_removed_whitelist_and_missing_history_boundary_do_not_replay_history():
         owner.config['group_chat_enabled']=False
         try:await routing.poll();assert False
         except BrowserError:pass
+    asyncio.run(check())
+
+
+def test_startup_recovers_only_the_latest_unprocessed_media():
+    async def check():
+        owner,rows,snapshots,calls,state=fixture()
+        rows[0]['latest_message_id']='p-video'
+        snapshots['p']['items'].append(item('p-video','Video share',kind='video'))
+        routing=ConversationSwitching(owner)
+        snapshot,fresh=await routing.poll()
+        assert [value['native_id'] for value in fresh]==['p-video']
+        assert await routing.poll() is None
+        owner.ledger.db.execute.return_value.fetchall.return_value=[
+            ('{"message_keys":["p-video"]}',),
+        ]
+        routing.reset()
+        assert await routing.poll() is None
+    asyncio.run(check())
+
+
+def test_frontier_already_points_at_unprocessed_video():
+    async def check():
+        owner,rows,snapshots,calls,state=fixture()
+        rows[0]['latest_message_id']='p-video'
+        snapshots['p']['items']=[item('p-video','Video share',kind='video')]
+        routing=ConversationSwitching(owner)
+        routing.frontiers={'p':'p-video','g':'g-old','x':'x-old'}
+        snapshot,fresh=await routing.poll()
+        assert [value['native_id'] for value in fresh]==['p-video']
+        assert await routing.poll() is None
+    asyncio.run(check())
+
+
+def test_private_startup_uses_newest_peer_item_when_list_id_differs():
+    async def check():
+        owner,rows,snapshots,calls,state=fixture()
+        rows[0]['latest_message_id']='p-list-id'
+        snapshots['p']['items']=[item('p-video','Video share',kind='video')]
+        routing=ConversationSwitching(owner)
+        snapshot,fresh=await routing.poll()
+        assert [value['native_id'] for value in fresh]==['p-video']
     asyncio.run(check())
 
 
