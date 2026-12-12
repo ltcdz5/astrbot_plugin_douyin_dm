@@ -18,9 +18,8 @@ const healDialog=async()=>{
       const d=document.querySelector('[data-e2e="im-dialog"]');
       if(!d)return -1;
       let node=d,guard=0;
-      while(node&&guard++<12){
+      while(node&&node!==document.body&&guard++<12){
         if(getComputedStyle(node).display==='none')node.style.display='block';
-        if(node.getBoundingClientRect().width<50){node.style.width='340px';node.style.height='560px';}
         node=node.parentElement;
       }
       return Math.round(d.getBoundingClientRect().width);
@@ -54,7 +53,7 @@ const scheduleProbe=()=>{
         const x=document.querySelector('.messageEditorinputArea');
         return x?Math.round(x.getBoundingClientRect().width):-1;
       }).catch(()=>-2);
-      if((w===-2||w<10)&&Date.now()-lastHeal>90000)await reloadPage();
+      if(w===-2&&Date.now()-lastHeal>90000)await reloadPage();
     }catch{}
   },45000);
 };
@@ -75,47 +74,50 @@ async function imPanelState(){
     const dialog=document.querySelector('[data-e2e="im-dialog"]');
     const box=dialog?.getBoundingClientRect();
     return {
-      dialog:!!dialog&&!!box&&box.width>80&&box.height>80,
-      rows:document.querySelectorAll('[data-e2e="conversation-item"]').length,
+      mounted:!!dialog,
+      dialog:!!box&&box.width>80&&box.height>80,
+      rows:[...document.querySelectorAll('[data-e2e="conversation-item"]')].filter(row=>{
+        const rect=row.getBoundingClientRect();
+        return rect.width>10&&rect.height>8;
+      }).length,
     };
   }).catch(()=>({dialog:false,rows:0}));
 }
 
 async function clickImEntry(){
-  // 新版按钮的 React onClick 挂在内部 div 上，直接派发事件比 Playwright
-  // 坐标点击快得多，也不会被首页重渲染拖到 actionability 超时。
-  const fired=await page.evaluate(()=>{
-    const el=document.querySelector('[data-e2e="im-entry"] [data-e2e="something-button"]')
-      ||document.querySelector('[data-e2e="im-entry"]');
-    if(!el)return false;
-    const r=el.getBoundingClientRect();
-    const o={bubbles:true,cancelable:true,composed:true,clientX:r.x+r.width/2,clientY:r.y+r.height/2,view:window};
-    el.dispatchEvent(new PointerEvent('pointerdown',o));
-    el.dispatchEvent(new MouseEvent('mousedown',o));
-    el.dispatchEvent(new PointerEvent('pointerup',o));
-    el.dispatchEvent(new MouseEvent('mouseup',o));
-    el.dispatchEvent(new MouseEvent('click',o));
-    el.click();
-    return true;
-  }).catch(()=>false);
-  if(fired)return true;
-  const entry=page.locator('[data-e2e="im-entry"]').first();
-  if(await entry.count()){
-    const box=await entry.boundingBox().catch(()=>null);
-    if(box&&box.width>0)await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
-    else await entry.click({force:true}).catch(()=>{});
-    return true;
-  }
-  // 新版页面顶部偶尔只暴露“消息”文字节点，仍用真实鼠标事件点它。
-  const label=page.locator('p').filter({hasText:/^消息$/}).first();
-  if(await label.count()){
-    const box=await label.boundingBox().catch(()=>null);
-    if(box&&box.width>0){
-      await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
-      return true;
+  await page.evaluate(async()=>{
+    const plane=document.querySelector('i.XtD4g00Z');
+    const island=plane?.closest('pace-island')||document.getElementById('island_b69f5')
+      ||document.querySelector('#douyin-header-menuCt pace-island');
+    if(island&&typeof window.hydrateIsland==='function'){
+      await Promise.race([
+        Promise.resolve(window.hydrateIsland(island)),
+        new Promise(resolve=>setTimeout(resolve,3500)),
+      ]);
     }
+  }).catch(()=>{});
+  if((await imPanelState()).dialog)return true;
+  const entries=[
+    page.locator('i.XtD4g00Z:visible'),
+    page.locator('[data-e2e="im-entry"] [data-e2e="something-button"]:visible'),
+    page.locator('[data-e2e="im-entry"]:visible'),
+    page.locator('header p:visible, #douyin-header-menuCt p:visible').filter({hasText:/^消息$/}),
+  ];
+  for(const entry of entries){
+    const target=entry.first();
+    if(!await target.count())continue;
+    const box=await target.boundingBox({timeout:1000}).catch(()=>null);
+    if(!box?.width||!box.height)continue;
+    await page.mouse.click(box.x+box.width/2,box.y+box.height/2);
+    return true;
   }
   return false;
+}
+
+async function hasImSurface(){
+  return page.evaluate(()=>location.hostname==='www.douyin.com'&&!!document.querySelector(
+    '[data-e2e="im-entry"],[data-e2e="im-dialog"],i.XtD4g00Z,#douyin-header-menuCt pace-island'
+  )).catch(()=>false);
 }
 
 async function navigateHome(){
@@ -125,26 +127,26 @@ async function navigateHome(){
     await page.goto('https://www.douyin.com/jingxuan',{waitUntil:'commit',timeout:15000});
   }catch{}
   for(let attempt=0;attempt<24;attempt++){
-    const ready=await page.evaluate(()=>!!document.querySelector('[data-e2e="im-entry"],[data-e2e="im-dialog"]')).catch(()=>false);
-    if(ready)return true;
+    if(await hasImSurface())return true;
     await new Promise(r=>setTimeout(r,500));
   }
   return false;
 }
 
 async function ensureImPanel(){
-  for(let attempt=0;attempt<8;attempt++){
-    let state=await imPanelState();
-    if(state.dialog&&state.rows>0)return true;
-    if(state.dialog&&state.rows===0&&attempt<4){
-      await new Promise(r=>setTimeout(r,800));
-      continue;
+  let retryClickAt=0;
+  const deadline=Date.now()+65000;
+  while(Date.now()<deadline){
+    const state=await imPanelState();
+    if(state.rows>0)return true;
+    if(state.mounted&&!state.dialog)await healDialog();
+    if(!state.mounted&&Date.now()>=retryClickAt){
+      const clicked=await clickImEntry();
+      retryClickAt=Date.now()+(clicked?9000:1500);
     }
-    await clickImEntry();
     await new Promise(r=>setTimeout(r,800));
-    await healDialog();
   }
-  return (await imPanelState()).rows>0;
+  return false;
 }
 
 async function restoreConversation(restore_peer){
@@ -152,15 +154,8 @@ async function restoreConversation(restore_peer){
   let current=null;
   try{current=await snapshot();}catch{}
   if(current?.ready&&current.peer?.key===restore_peer.key)return true;
-  const hasEntry=await page.evaluate(()=>!!document.querySelector('[data-e2e="im-entry"],[data-e2e="im-dialog"]')).catch(()=>false);
-  if(!hasEntry)await navigateHome();
-  await ensureImPanel();
-  // 会话列表先出骨架（只有会话 ID），昵称几秒后才填充；轮询到有可点的项。
-  for(let wait=0;wait<12;wait++){
-    const state=await imPanelState();
-    if(state.rows>0)break;
-    await new Promise(r=>setTimeout(r,700));
-  }
+  if(!await hasImSurface())await navigateHome();
+  if(!await ensureImPanel())return false;
   const listed=await snapshot({conversations_only:true});
   const byID=restore_peer.conversation_id?(listed.conversations||[]).filter(
     item=>item.conversation_id===restore_peer.conversation_id):[];
@@ -275,7 +270,7 @@ async function open(config) {
   try{ await page.bringToFront(); }catch(e){}
   try{ const __s=await context.newCDPSession(page); await __s.send("Emulation.setFocusEmulationEnabled",{enabled:true}).catch(()=>{}); await __s.detach().catch(()=>{}); }catch(e){}
   page.setDefaultTimeout(8000);
-  const hasDouyin=pageAlive && await page.evaluate(()=>location.hostname.includes('douyin.com') && !!document.querySelector('[data-e2e="im-entry"],[data-e2e="im-dialog"]')).catch(()=>false);
+  const hasDouyin=pageAlive && await hasImSurface();
   if(!hasDouyin){
     await navigateHome();
   }
@@ -1040,7 +1035,7 @@ input.on('line',line=>{queue=queue.then(async()=>{
     };
     if(!actions[request.action])throw new Error('未知浏览器操作。');
     const action=String(request.action||'');
-    const limits={browse:95000,comment:95000,open:60000,download:120000,post_info:90000,sample_comments:6000};
+    const limits={browse:95000,comment:95000,open:150000,download:120000,post_info:90000,sample_comments:6000};
     const hardLimit=limits[action]||45000;
     let timer;
     try{
